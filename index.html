@@ -1254,6 +1254,75 @@
       </div>
     </section>
 
+    <!-- ══════ CAMERA BISINDO ══════ -->
+    <section class="section" id="camera">
+      <h2 class="section-title">Kamera BISINDO</h2>
+      <p class="section-desc">Deteksi bahasa isyarat BISINDO secara real-time menggunakan kamera. Foto gestur tangan Anda dan sistem akan menerjemahkan artinya.</p>
+
+      <div class="info-box info">Pastikan browser mengizinkan akses kamera. Arahkan tangan ke kamera, lalu tekan <strong>Foto &amp; Deteksi</strong> untuk menerjemahkan bahasa isyarat.</div>
+
+      <div class="camera-container">
+        <!-- Camera Feed -->
+        <div class="camera-feed" id="cameraFeed">
+          <div class="cam-placeholder" id="camPlaceholder">
+            <div class="cam-icon">&#128247;</div>
+            <div>Kamera belum aktif</div>
+            <div style="font-size:11px;">Klik "Mulai Kamera" untuk memulai</div>
+          </div>
+          <video id="camVideo" autoplay playsinline style="display:none;"></video>
+          <canvas id="camCanvas" style="display:none;"></canvas>
+          <!-- Captured image preview -->
+          <canvas id="camSnapshot" style="display:none; width:100%; border-radius:10px;"></canvas>
+        </div>
+
+        <!-- Control Panel -->
+        <div class="camera-panel">
+          <!-- Controls -->
+          <div class="cam-controls">
+            <button class="cam-btn start" id="camStartBtn" onclick="startCamera()">&#9654; Mulai Kamera</button>
+            <button class="cam-btn stop" id="camStopBtn" onclick="stopCamera()" disabled>&#9632; Stop</button>
+            <button class="cam-btn capture" id="camCaptureBtn" onclick="captureAndDetect()" disabled>&#128247; Foto &amp; Deteksi</button>
+          </div>
+
+          <!-- Detection Status -->
+          <div class="detection-result" id="detectionResult">
+            <div class="detection-letter" id="detLetter">?</div>
+            <div class="detection-word" id="detWord">Belum ada deteksi</div>
+            <div class="detection-confidence" id="detConfidence"></div>
+            <div class="detection-status">
+              <div class="dot inactive" id="detDot"></div>
+              <span id="detStatus">Kamera tidak aktif</span>
+            </div>
+          </div>
+
+          <!-- Sentence Builder -->
+          <p class="ep-label">Kalimat Terbentuk</p>
+          <div class="sentence-box" id="sentenceBox"><span style="color:var(--text-muted);font-size:14px;">Hasil deteksi akan muncul di sini...</span><span class="cursor">|</span></div>
+          <div style="display:flex;gap:6px;margin-bottom:14px;">
+            <button class="cam-btn" style="background:var(--bg-code);color:var(--text);border:1px solid var(--border);font-size:11px;padding:5px 12px;" onclick="addSpace()">Spasi</button>
+            <button class="cam-btn" style="background:var(--bg-code);color:var(--text);border:1px solid var(--border);font-size:11px;padding:5px 12px;" onclick="backspaceSentence()">&#9003; Hapus</button>
+            <button class="cam-btn" style="background:var(--bg-code);color:var(--text);border:1px solid var(--border);font-size:11px;padding:5px 12px;" onclick="clearSentence()">Bersihkan</button>
+            <button class="cam-btn" style="background:var(--bg-code);color:var(--text);border:1px solid var(--border);font-size:11px;padding:5px 12px;margin-left:auto;" onclick="copySentence()">&#128203; Salin</button>
+          </div>
+
+          <!-- Stats -->
+          <div class="cam-info-grid">
+            <div class="cam-info-card"><div class="ci-val" id="camStatDetections">0</div><div class="ci-lbl">Deteksi</div></div>
+            <div class="cam-info-card"><div class="ci-val" id="camStatAccuracy">-</div><div class="ci-lbl">Confidence</div></div>
+          </div>
+
+          <!-- History -->
+          <p class="ep-label">Riwayat Deteksi</p>
+          <div class="history-list" id="camHistory" style="background:var(--bg-card);border:1px solid var(--border);border-radius:8px;min-height:60px;">
+            <div style="padding:16px;text-align:center;color:var(--text-muted);font-size:11px;">Belum ada riwayat deteksi</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- API Response -->
+      <div class="response-area" id="res-camera" style="margin-top:16px;"></div>
+    </section>
+
     <!-- ══════ ERRORS ══════ -->
     <section class="section" id="errors">
       <h2 class="section-title">Error Handling</h2>
@@ -1626,6 +1695,214 @@ async function doGetFeedbacks(btn) {
     renderResponse('res-fb-list',r.status,r.data,r.time);
   } catch(e) { renderResponse('res-fb-list',0,'Network Error: '+e.message,0); }
   loading(btn,false);
+}
+
+// ── Camera BISINDO ──
+let camStream = null;
+let camSentence = '';
+let camDetectionCount = 0;
+let camHistoryItems = [];
+
+async function startCamera() {
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+    });
+    const video = document.getElementById('camVideo');
+    video.srcObject = camStream;
+    video.style.display = 'block';
+    document.getElementById('camPlaceholder').style.display = 'none';
+    document.getElementById('camSnapshot').style.display = 'none';
+    document.getElementById('camStartBtn').disabled = true;
+    document.getElementById('camStopBtn').disabled = false;
+    document.getElementById('camCaptureBtn').disabled = false;
+    document.getElementById('detDot').className = 'dot active';
+    document.getElementById('detStatus').textContent = 'Kamera aktif - siap foto';
+  } catch (e) {
+    alert('Gagal mengakses kamera: ' + e.message + '\n\nPastikan browser mengizinkan akses kamera.');
+  }
+}
+
+function stopCamera() {
+  if (camStream) {
+    camStream.getTracks().forEach(t => t.stop());
+    camStream = null;
+  }
+  const video = document.getElementById('camVideo');
+  video.srcObject = null;
+  video.style.display = 'none';
+  document.getElementById('camSnapshot').style.display = 'none';
+  document.getElementById('camPlaceholder').style.display = 'flex';
+  document.getElementById('camStartBtn').disabled = false;
+  document.getElementById('camStopBtn').disabled = true;
+  document.getElementById('camCaptureBtn').disabled = true;
+  document.getElementById('detDot').className = 'dot inactive';
+  document.getElementById('detStatus').textContent = 'Kamera tidak aktif';
+}
+
+async function captureAndDetect() {
+  const video = document.getElementById('camVideo');
+  if (!video.srcObject) return;
+
+  const captureBtn = document.getElementById('camCaptureBtn');
+  captureBtn.disabled = true;
+  captureBtn.textContent = 'Memproses...';
+
+  // Capture frame to canvas
+  const canvas = document.getElementById('camCanvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0);
+
+  // Show snapshot preview
+  const snapshot = document.getElementById('camSnapshot');
+  snapshot.width = video.videoWidth;
+  snapshot.height = video.videoHeight;
+  const sCtx = snapshot.getContext('2d');
+  sCtx.drawImage(video, 0, 0);
+  snapshot.style.display = 'block';
+  video.style.display = 'none';
+
+  // Convert to blob
+  try {
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+    const fd = new FormData();
+    fd.append('image', blob, 'capture.jpg');
+
+    document.getElementById('detStatus').textContent = 'Mengirim ke server...';
+
+    const t0 = performance.now();
+    const url = getBase().replace(/\/api\/?$/, '') + '/api/gestures/detect';
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'ngrok-skip-browser-warning': 'true',
+        ...(authToken ? { 'Authorization': 'Bearer ' + authToken } : {})
+      },
+      body: fd
+    });
+    const time = Math.round(performance.now() - t0);
+    const ct = res.headers.get('content-type') || '';
+    let data;
+    if (ct.includes('json')) data = await res.json(); else data = await res.text();
+
+    // Render raw API response
+    renderResponse('res-camera', res.status, data, time);
+
+    if (res.ok && data) {
+      // Extract detection result - adapt to your API response format
+      const letter = data.detected_letter || data.letter || data.prediction || data.data?.detected_letter || data.data?.letter || data.data?.prediction || '?';
+      const word = data.detected_word || data.word || data.meaning || data.data?.detected_word || data.data?.word || data.data?.meaning || '';
+      const confidence = data.confidence || data.confidence_score || data.data?.confidence || data.data?.confidence_score || 0;
+
+      updateDetectionResult(letter, word, confidence, time);
+    } else {
+      document.getElementById('detLetter').textContent = '!';
+      document.getElementById('detWord').textContent = 'Deteksi gagal';
+      document.getElementById('detConfidence').textContent = typeof data === 'object' ? (data.message || 'Error dari server') : String(data);
+      document.getElementById('detStatus').textContent = 'Error - coba lagi';
+    }
+  } catch (e) {
+    document.getElementById('detLetter').textContent = '!';
+    document.getElementById('detWord').textContent = 'Network Error';
+    document.getElementById('detConfidence').textContent = e.message;
+    document.getElementById('detStatus').textContent = 'Gagal terhubung ke server';
+    renderResponse('res-camera', 0, 'Network Error: ' + e.message, 0);
+  }
+
+  // Re-enable capture and show video again after short delay
+  setTimeout(() => {
+    snapshot.style.display = 'none';
+    if (camStream) {
+      video.style.display = 'block';
+    }
+    captureBtn.disabled = !camStream;
+    captureBtn.innerHTML = '&#128247; Foto &amp; Deteksi';
+  }, 1500);
+}
+
+function updateDetectionResult(letter, word, confidence, time) {
+  const confPercent = (confidence * 100).toFixed(1);
+
+  document.getElementById('detLetter').textContent = String(letter).toUpperCase();
+  document.getElementById('detWord').textContent = word || String(letter).toUpperCase();
+  document.getElementById('detConfidence').textContent = 'Confidence: ' + confPercent + '% | ' + time + 'ms';
+  document.getElementById('detStatus').textContent = 'Terdeteksi!';
+
+  // Add to sentence
+  camSentence += String(letter).toUpperCase();
+  updateSentenceBox();
+
+  // Update stats
+  camDetectionCount++;
+  document.getElementById('camStatDetections').textContent = camDetectionCount;
+  document.getElementById('camStatAccuracy').textContent = confPercent + '%';
+
+  // Add to history
+  const now = new Date();
+  const timeStr = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0') + ':' + now.getSeconds().toString().padStart(2,'0');
+  camHistoryItems.unshift({ letter: String(letter).toUpperCase(), word: word || '-', confidence: confPercent, time: timeStr });
+  if (camHistoryItems.length > 50) camHistoryItems.pop();
+  renderCamHistory();
+
+  // Flash effect on detection result
+  const resultEl = document.getElementById('detectionResult');
+  resultEl.style.borderColor = 'var(--accent)';
+  resultEl.style.boxShadow = '0 0 20px rgba(108,92,231,0.3)';
+  setTimeout(() => { resultEl.style.borderColor = 'var(--border)'; resultEl.style.boxShadow = 'none'; }, 800);
+}
+
+function updateSentenceBox() {
+  const box = document.getElementById('sentenceBox');
+  if (camSentence) {
+    box.innerHTML = escapeHtml(camSentence) + '<span class="cursor">|</span>';
+  } else {
+    box.innerHTML = '<span style="color:var(--text-muted);font-size:14px;">Hasil deteksi akan muncul di sini...</span><span class="cursor">|</span>';
+  }
+}
+
+function addSpace() {
+  camSentence += ' ';
+  updateSentenceBox();
+}
+
+function backspaceSentence() {
+  camSentence = camSentence.slice(0, -1);
+  updateSentenceBox();
+}
+
+function clearSentence() {
+  camSentence = '';
+  updateSentenceBox();
+}
+
+function copySentence() {
+  if (camSentence) {
+    navigator.clipboard.writeText(camSentence).then(() => {
+      const box = document.getElementById('sentenceBox');
+      const orig = box.innerHTML;
+      box.innerHTML = '<span style="color:var(--get);font-size:14px;">Tersalin!</span>';
+      setTimeout(() => { box.innerHTML = orig; }, 1000);
+    });
+  }
+}
+
+function renderCamHistory() {
+  const el = document.getElementById('camHistory');
+  if (camHistoryItems.length === 0) {
+    el.innerHTML = '<div style="padding:16px;text-align:center;color:var(--text-muted);font-size:11px;">Belum ada riwayat deteksi</div>';
+    return;
+  }
+  el.innerHTML = camHistoryItems.map(item =>
+    '<div class="history-item">' +
+      '<span class="h-letter">' + escapeHtml(item.letter) + '</span>' +
+      '<span class="h-word">' + escapeHtml(item.word) + '</span>' +
+      '<span class="h-conf">' + item.confidence + '%</span>' +
+      '<span class="h-time">' + item.time + '</span>' +
+    '</div>'
+  ).join('');
 }
 
 // ── Scroll spy ──
